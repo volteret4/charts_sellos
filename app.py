@@ -88,7 +88,7 @@ VARS_SPEC = [
 ]
 
 UA = 'charts_sellos/1.0 ( https://github.com/volteret4/repeat-one )'
-LASTFM = 'https://ws.audioscrobbler.com/2.0/'
+LASTFM = os.environ.get("LASTFM_API_URL", "http://192.168.1.133:8770/2.0/")
 MB = 'https://musicbrainz.org/ws/2'
 DISCOGS = 'https://api.discogs.com'
 # Imagen que Last.fm devuelve cuando no tiene portada
