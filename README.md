@@ -55,7 +55,7 @@ Hay dos colas independientes. La primera trae catálogo y Last.fm; al terminar, 
 
 ## Playlists de YouTube
 
-Sobre el grid, **▶ Álbumes**, **▶ EPs** y **▶ Singles** abren en YouTube una playlist temporal (sin cuenta) con lo que se está viendo: un vídeo por disco, el enlace propio si lo hay y si no el mejor encontrado, sin repetir. YouTube solo admite 50 vídeos en estas playlists, así que con más salen en tramos (1, 2, 3…).
+Sobre el grid, **▶ Álbumes**, **▶ EPs** y **▶ Singles** abren en YouTube una playlist temporal (sin cuenta) con lo que se está viendo: todos los vídeos de cada disco (los enlaces propios si los hay), sin repetir el mismo tema subido por varios canales. YouTube solo admite 50 vídeos en estas playlists, así que con más salen en tramos (1, 2, 3…).
 
 `/api/playlists` da lo mismo por cada fuente para `scripts/charts_yt_playlists.py` de tumtumpa, que cada noche las crea como playlists de verdad en un canal de YouTube.
 

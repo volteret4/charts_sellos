@@ -1,24 +1,43 @@
 // Playlists temporales de YouTube con los discos que se ven en el grid: una para
 // álbumes, otra para EP y otra para singles. Usan youtube.com/watch_videos, que no
 // necesita cuenta ni API pero solo admite 50 vídeos: con más, salen en tramos.
-// Un vídeo por disco (el enlace propio si lo hay; si no, el mejor encontrado) y sin repetir.
+// Entran todos los vídeos de cada disco (los enlaces propios si los hay; si no, todos los
+// encontrados), sin repetir el mismo tema subido por varios canales dentro de un disco.
 // Mismo fichero en charts_sellos, charts_creditos, charts_orpheus y charts_artistas.
 (function () {
   const TYPES = [['Album', 'Álbumes'], ['EP', 'EPs'], ['Single', 'Singles']];
   const MAX = 50;
 
-  function videoId(a) {
-    const urls = [...(a.custom || []), a.youtube].filter(Boolean);
-    for (const u of urls) {
-      const v = typeof ytParse === 'function' ? ytParse(u) : null;
-      if (v && v.id) return v.id;
+  function fold(t) {
+    return (t || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+  }
+
+  // Título del tema sin artista, número de catálogo ni signos: «Alexander Kowalski - Cycles
+  // The Opening (MordLP003)» y «Cycles (The Opening)» son el mismo
+  function songKey(title, artist) {
+    let t = fold(title);
+    const a = fold(artist).trim();
+    if (a && t.startsWith(a)) t = t.slice(a.length);
+    return t.replace(/[\[(][^\])]*\d[^\])]*[\])]/g, '').replace(/[^\p{L}\p{N}]+/gu, '');
+  }
+
+  function videoIds(a) {
+    const own = [...(a.custom || []), ...(a.custom && a.custom.length ? [] : [a.youtube])]
+      .map(u => u && typeof ytParse === 'function' ? ytParse(u) : null)
+      .filter(v => v && v.id).map(v => v.id);
+    if (own.length) return own;
+    const seen = new Set(), out = [];
+    for (const v of a.videos || []) {
+      const k = v.title ? songKey(v.title, a.artist) : v.id;
+      if (!v.id || (k && seen.has(k))) continue;
+      if (k) seen.add(k);
+      out.push(v.id);
     }
-    const v = (a.videos || [])[0];
-    return v && v.id ? v.id : null;
+    return out;
   }
 
   function ids(items) {
-    return [...new Set(items.map(videoId).filter(Boolean))];
+    return [...new Set(items.flatMap(videoIds))];
   }
 
   function link(list, text, title) {
