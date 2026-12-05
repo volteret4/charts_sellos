@@ -184,6 +184,11 @@ body{background:var(--bg);color:var(--text);font-family:"Segoe UI",system-ui,san
 .d-btn-ext:hover{background:#335533}
 .d-btn-yt{background:var(--accent);color:var(--text)}
 .d-btn-yt:hover{background:var(--danger)}
+.d-btn-orpheus{background:#2a4a2a;color:#7bc97b}
+.d-btn-orpheus:hover{background:#335533}
+.d-btn-orpheus.pending,.d-btn-orpheus.missing{opacity:.55}
+.d-btn-slsk{background:var(--surface-2);color:var(--text)}
+.d-btn-slsk:hover{background:var(--border)}
 
 #d-player-wrap{background:#000;flex-shrink:0}
 #d-player{width:100%;height:auto;aspect-ratio:16/9;border:none;display:block}

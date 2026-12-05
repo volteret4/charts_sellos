@@ -36,6 +36,7 @@ STATIC_FILES = {
     '/settings-panel.js': ('settings-panel.js', 'application/javascript; charset=utf-8'),
     '/charts-switch.js': ('charts-switch.js', 'application/javascript; charset=utf-8'),
     '/yt-temp.js': ('yt-temp.js', 'application/javascript; charset=utf-8'),
+    '/buscar-fuera.js': ('buscar-fuera.js', 'application/javascript; charset=utf-8'),
 }
 
 

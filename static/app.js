@@ -431,7 +431,8 @@ function select(a, cardEl, dir) {
     + `<div id="d-info"><div id="d-rank">${esc([RTYPE_LABEL[a.rtype], a.date || a.year, a.catno].filter(Boolean).join(' · '))}</div>`
     + `<div id="d-artist">${esc(a.artist)}</div>`
     + `<div id="d-album" data-owned-artist="${esc(a.artist)}" data-owned-album="${esc(a.album)}">${esc(a.album)}</div></div>`
-    + `<div id="d-link"><a class="d-btn d-btn-yt" href="${esc(ytUrl)}" target="_blank" rel="noopener">▶ Buscar en YouTube</a></div>`;
+    + `<div id="d-link"><a class="d-btn d-btn-yt" href="${esc(ytUrl)}" target="_blank" rel="noopener">▶ Buscar en YouTube</a>`
+    + (window.searchButtons ? searchButtons(a) : '') + `</div>`;
   document.getElementById('d-extra').innerHTML = '<div class="d-loading">Cargando info…</div>';
 
   QUEUE = []; qi = -1;
@@ -440,6 +441,7 @@ function select(a, cardEl, dir) {
   const token = ++playToken;
   if (QUEUE.length) playIndex(0);
   else showNoVideo('Buscando vídeos…');
+  if (window.checkOrpheus) checkOrpheus(a);
   loadDetail(a, token);
 }
 
