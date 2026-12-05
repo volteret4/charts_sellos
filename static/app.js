@@ -367,6 +367,7 @@ function render(data) {
   const pending = ALL.filter(a => a.videos === null).length;
   document.getElementById('grid-count').textContent = `${data.length} discos · ${withVideo} con vídeo`
     + (pending ? ` · ${pending} por buscar` : '');
+  if (window.ytTempRender) ytTempRender(data);
   for (const t of RTYPES) {
     const items = data.filter(a => a.rtype === t);
     if (!items.length) continue;

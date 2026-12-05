@@ -53,6 +53,12 @@ El grid aparece al terminar el catálogo y se va rellenando. Un trabajo interrum
 
 Hay dos colas independientes. La primera trae catálogo y Last.fm; al terminar, el sello pasa a la de YouTube. Así, mientras se buscan los vídeos de un sello, los siguientes ya van trayendo su información. YouTube va después porque aprovecha las canciones y la duración que da Last.fm.
 
+## Playlists de YouTube
+
+Sobre el grid, **▶ Álbumes**, **▶ EPs** y **▶ Singles** abren en YouTube una playlist temporal (sin cuenta) con lo que se está viendo: un vídeo por disco, el enlace propio si lo hay y si no el mejor encontrado, sin repetir. YouTube solo admite 50 vídeos en estas playlists, así que con más salen en tramos (1, 2, 3…).
+
+`/api/playlists` da lo mismo por cada fuente para `scripts/charts_yt_playlists.py` de tumtumpa, que cada noche las crea como playlists de verdad en un canal de YouTube.
+
 ## Desarrollo
 
 Sin Docker y desde esta carpeta (lee `.env` si existe):

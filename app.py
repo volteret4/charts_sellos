@@ -35,6 +35,7 @@ STATIC_FILES = {
     '/theme-picker.js': ('theme-picker.js', 'application/javascript; charset=utf-8'),
     '/settings-panel.js': ('settings-panel.js', 'application/javascript; charset=utf-8'),
     '/charts-switch.js': ('charts-switch.js', 'application/javascript; charset=utf-8'),
+    '/yt-temp.js': ('yt-temp.js', 'application/javascript; charset=utf-8'),
 }
 
 
@@ -942,6 +943,40 @@ def album_detail(key, rtype='Album', refresh=False, label=''):
             'custom': json.loads(row['custom'] or '[]'), 'errors': errors}
 
 
+_YT_ID = re.compile(r'(?:[?&]v=|youtu\.be/|/(?:embed|shorts|live|v)/)([\w-]{11})(?![\w-])')
+
+
+def _video_id(videos, custom):
+    """El vídeo con que entra un disco en las playlists: el primer enlace propio de
+    YouTube si lo hay; si no, el mejor que encontró yt-dlp."""
+    for u in json.loads(custom or '[]'):
+        m = _YT_ID.search(u or '')
+        if m:
+            return m.group(1)
+    best = (json.loads(videos or '[]') or [{}])[0]
+    return best.get('id')
+
+
+def playlists_data():
+    """Para el script nocturno de playlists de YouTube (scripts/charts_yt_playlists.py de
+    tumtumpa): por fuente, los vídeos de sus álbumes, EP y singles, del más antiguo al más
+    nuevo, uno por disco y sin repetir."""
+    with db() as con:
+        sources = con.execute('SELECT slug, name FROM labels ORDER BY created').fetchall()
+        rows = con.execute("""SELECT r.label_slug AS slug, r.rtype, a.videos, a.custom
+                              FROM releases r JOIN albums a USING (album_key)
+                              WHERE r.rtype IN ('Album', 'EP', 'Single')
+                              ORDER BY COALESCE(r.date, CAST(r.year AS TEXT), '9999'), a.artist, a.album""").fetchall()
+    lists = {}
+    for r in rows:
+        vid = _video_id(r['videos'], r['custom'])
+        if vid:
+            ids = lists.setdefault(r['slug'], {}).setdefault(r['rtype'], [])
+            if vid not in ids:
+                ids.append(vid)
+    return [{'key': s['slug'], 'name': s['name'], 'lists': lists[s['slug']]} for s in sources if s['slug'] in lists]
+
+
 def load_groups():
     try:
         with open(GROUPS_FILE, encoding='utf-8') as f:
@@ -1054,6 +1089,8 @@ class Handler(BaseHTTPRequestHandler):
             data = album_detail(arg('key'), arg('rtype') or 'Album', arg('refresh') == '1', arg('label'))
             self._json(data if data else {'error': 'No existe'}, 200 if data else 404)
             return
+        if path == '/api/playlists':
+            return self._json(playlists_data())
         if path == '/api/job':
             self._json(job_state())
             return
