@@ -19,6 +19,8 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import requests
 
+import discos_completos
+
 PORT = int(os.environ.get('PORT', 8792))
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.environ.get('CHARTS_DATA_DIR') or os.path.join(APP_DIR, 'data')
@@ -159,6 +161,11 @@ def init_db():
     with db() as con:
         con.execute('PRAGMA journal_mode=WAL')
         con.executescript(SCHEMA)
+        # Búsqueda completa de cada disco (discos_completos.py)
+        cols = {r[1] for r in con.execute('PRAGMA table_info(albums)')}
+        for col in ('full_videos TEXT', 'full_at REAL'):
+            if col.split()[0] not in cols:
+                con.execute(f'ALTER TABLE albums ADD COLUMN {col}')
 
 
 # ── HTTP con reintentos y ritmo por servicio ──────────────────────────────────
@@ -916,6 +923,7 @@ def label_data(slug):
                     'year': r['year'], 'date': r['date'], 'catno': r['catno'], 'covers': _covers(r),
                     'listeners': r['listeners'], 'playcount': r['playcount'], 'tags': json.loads(r['tags'] or '[]'),
                     'videos': json.loads(r['videos']) if r['videos'] is not None else None,
+                    'full_videos': json.loads(r['full_videos'] or '[]'),
                     'custom': json.loads(r['custom'] or '[]'), 'links': _links(r),
                     'has_lastfm': bool(r['lastfm_at'])} for r in rows],
     }
@@ -947,37 +955,15 @@ def album_detail(key, rtype='Album', refresh=False, label=''):
 _YT_ID = re.compile(r'(?:[?&]v=|youtu\.be/|/(?:embed|shorts|live|v)/)([\w-]{11})(?![\w-])')
 
 
-def _fold(t):
-    t = unicodedata.normalize('NFKD', t or '')
-    return ''.join(ch for ch in t if not unicodedata.combining(ch)).lower()
-
-
-def _song_key(title, artist):
-    """Título del tema sin artista, número de catálogo ni signos: «Alexander Kowalski -
-    Cycles The Opening (MordLP003)» y «Cycles (The Opening)» son el mismo."""
-    t, a = _fold(title), _fold(artist).strip()
-    if a and t.startswith(a):
-        t = t[len(a):]
-    t = re.sub(r'[\[(][^\])]*\d[^\])]*[\])]', '', t)
-    return re.sub(r'[\W_]+', '', t)
-
-
-def _disc_videos(videos, custom, artist):
+def _disc_videos(videos, custom, artist, full=None):
     """Los vídeos con que entra un disco en las playlists, el mejor primero: los enlaces
-    propios de YouTube si los hay; si no, todos los que encontró yt-dlp, sin el mismo
-    tema subido por varios canales. Igual que static/yt-temp.js."""
+    propios de YouTube si los hay; si no, los que encontró yt-dlp más los de la búsqueda
+    completa, solo el «full album/EP» si hay uno y sin el mismo tema repetido. Igual que
+    static/yt-temp.js."""
     own = [m.group(1) for m in (_YT_ID.search(u or '') for u in json.loads(custom or '[]')) if m]
     if own:
         return list(dict.fromkeys(own))
-    seen, out = set(), []
-    for v in json.loads(videos or '[]'):
-        k = _song_key(v.get('title'), artist) if v.get('title') else v.get('id')
-        if not v.get('id') or (k and k in seen):
-            continue
-        if k:
-            seen.add(k)
-        out.append(v['id'])
-    return out
+    return discos_completos.disc_videos(json.loads(videos or '[]'), json.loads(full or '[]'), artist)
 
 
 def playlists_data():
@@ -986,18 +972,95 @@ def playlists_data():
     nuevo, cada uno con sus vídeos (el mejor primero). Un vídeo solo sale una vez por lista."""
     with db() as con:
         sources = con.execute('SELECT slug, name FROM labels ORDER BY created').fetchall()
-        rows = con.execute("""SELECT r.label_slug AS slug, r.rtype, a.artist, a.videos, a.custom
+        rows = con.execute("""SELECT r.label_slug AS slug, r.rtype, a.artist, a.videos, a.custom, a.full_videos
                               FROM releases r JOIN albums a USING (album_key)
                               WHERE r.rtype IN ('Album', 'EP', 'Single')
                               ORDER BY COALESCE(r.date, CAST(r.year AS TEXT), '9999'), a.artist, a.album""").fetchall()
     discs, seen = {}, {}
     for r in rows:
         used = seen.setdefault((r['slug'], r['rtype']), set())
-        vids = [v for v in _disc_videos(r['videos'], r['custom'], r['artist']) if v not in used]
+        vids = [v for v in _disc_videos(r['videos'], r['custom'], r['artist'], r['full_videos']) if v not in used]
         if vids:
             used.update(vids)
             discs.setdefault(r['slug'], {}).setdefault(r['rtype'], []).append(vids)
     return [{'key': s['slug'], 'name': s['name'], 'discs': discs[s['slug']]} for s in sources if s['slug'] in discs]
+
+
+# ── Búsqueda completa de cada disco (última pasada de las playlists de YouTube) ──
+# Apagada hasta que scripts/charts_yt_playlists.py de tumtumpa la enciende (POST
+# /api/full/start), cuando todas las playlists tienen ya lo encontrado hasta ahora.
+FULL_FLAG = os.path.join(DATA_DIR, 'full_enabled')
+try:
+    FULL_WAIT = float(os.environ.get('FULL_YT_WAIT') or 20)   # segundos entre búsquedas de yt-dlp
+except ValueError:
+    FULL_WAIT = 20.0
+_full = {'current': None, 'error': None, 'paused_until': 0, 'pause': YT_BLOCK_PAUSE, 'fails': {}}
+
+
+def _dget(path, params=None):
+    return _get_json(DISCOGS + path, _discogs_rate, params, _discogs_headers())
+
+
+def _full_next():
+    with db() as con:
+        return con.execute("""SELECT a.album_key, a.artist, a.album, a.videos, a.lastfm, MAX(r.discogs_id) AS dref
+                              FROM albums a JOIN releases r USING (album_key) JOIN labels s ON s.slug = r.label_slug
+                              WHERE a.full_at IS NULL AND a.videos IS NOT NULL AND r.rtype IN ('Album', 'EP', 'Single')
+                              GROUP BY a.album_key ORDER BY MIN(s.created), MIN(r.date) LIMIT 1""").fetchone()
+
+
+def _full_one(row):
+    ref = f"release/{row['dref']}" if row['dref'] else None
+    tracks = [t.get('name') for t in (json.loads(row['lastfm'] or '{}').get('tracks') or []) if t.get('name')]
+    various = is_various(row['artist'])
+    discogs = discos_completos.discogs_videos(_dget, row['artist'], row['album'], ref) if DISCOGS_TOKEN else []
+    cookies = COOKIES if os.path.exists(COOKIES) else None
+    new = discos_completos.complete(
+        json.loads(row['videos'] or '[]'), discogs, tracks, row['artist'],
+        lambda t: discos_completos.search_track(yt_run, row['artist'], t, various, cookies), FULL_WAIT)
+    with db() as con:
+        con.execute('UPDATE albums SET full_videos=?, full_at=? WHERE album_key=?',
+                    (json.dumps(new, ensure_ascii=False), time.time(), row['album_key']))
+
+
+def _full_loop():
+    while True:
+        if not os.path.exists(FULL_FLAG) or time.time() < _full['paused_until']:
+            time.sleep(60)
+            continue
+        row = _full_next()
+        if not row:
+            time.sleep(3600)
+            continue
+        _full['current'] = f"{row['artist']} – {row['album']}"
+        try:
+            _full_one(row)
+            _full['pause'], _full['error'] = YT_BLOCK_PAUSE, None
+        except discos_completos.Blocked as e:
+            _full['paused_until'] = time.time() + _full['pause']
+            _full['pause'] = min(_full['pause'] * 2, YT_BLOCK_PAUSE_MAX)
+            _full['error'] = f'YouTube bloquea: {e}'
+        except Exception as e:
+            # Tres fallos seguidos en el mismo disco: se da por hecho sin nada nuevo
+            n = _full['fails'][row['album_key']] = _full['fails'].get(row['album_key'], 0) + 1
+            _full['error'] = f"{_full['current']}: {e}"
+            if n >= 3:
+                with db() as con:
+                    con.execute("UPDATE albums SET full_videos='[]', full_at=? WHERE album_key=?",
+                                (time.time(), row['album_key']))
+            time.sleep(300)
+        finally:
+            _full['current'] = None
+
+
+def full_status():
+    with db() as con:
+        r = con.execute("""SELECT COUNT(*) AS total, COUNT(a.full_at) AS done FROM albums a
+                           WHERE a.videos IS NOT NULL AND a.album_key IN
+                                 (SELECT album_key FROM releases WHERE rtype IN ('Album', 'EP', 'Single'))""").fetchone()
+    return {'enabled': os.path.exists(FULL_FLAG), 'done': r['done'], 'total': r['total'],
+            'current': _full['current'], 'error': _full['error'],
+            'paused_until': _full['paused_until'] if _full['paused_until'] > time.time() else None}
 
 
 def load_groups():
@@ -1114,6 +1177,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == '/api/playlists':
             return self._json(playlists_data())
+        if path == '/api/full':
+            return self._json(full_status())
         if path == '/api/ytlists':
             # Playlists de YouTube ya completas, que escribe scripts/charts_yt_playlists.py
             try:
@@ -1134,6 +1199,9 @@ class Handler(BaseHTTPRequestHandler):
             self._json({'error': str(e)}, 400)
             return
 
+        if path == '/api/full/start':
+            open(FULL_FLAG, 'a').close()
+            return self._json(full_status())
         if path == '/api/fetch':
             slug = d.get('slug')
             # Sin «types» (o con null) el sello trae todas las secciones
@@ -1223,5 +1291,6 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == '__main__':
     init_db()
     resume_jobs()
+    threading.Thread(target=_full_loop, daemon=True).start()
     print(f'Charts de sellos → http://localhost:{PORT}', flush=True)
     ThreadingHTTPServer(('', PORT), Handler).serve_forever()

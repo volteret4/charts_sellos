@@ -63,6 +63,8 @@ Sobre el grid, **▶ Álbumes**, **▶ EPs** y **▶ Singles** abren en YouTube 
 
 `/api/playlists` da lo mismo por cada fuente para `scripts/charts_yt_playlists.py` de tumtumpa, que cada noche las crea como playlists de verdad en un canal de YouTube.
 
+**Búsqueda completa** (`discos_completos.py`, apagada hasta que el script la enciende con `POST /api/full/start` cuando todas las playlists están al día): por cada disco, los vídeos que Discogs enlaza en la edición y, si no hay un «full album/EP», yt-dlp busca una a una y despacio (`FULL_YT_WAIT`, 20 s por defecto) las canciones del listado de Last.fm que siguen sin vídeo. Lo guarda en las columnas `full_videos`/`full_at` de la tabla `albums` y lo añade a `/api/playlists` y a las playlists temporales. `GET /api/full` dice cómo va. Si un disco tiene un vídeo «full album» o «full EP», va solo con ese.
+
 ## Desarrollo
 
 Sin Docker y desde esta carpeta (lee `.env` si existe):

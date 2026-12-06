@@ -2,7 +2,8 @@
 // álbumes, otra para EP y otra para singles. Usan youtube.com/watch_videos, que no
 // necesita cuenta ni API pero solo admite 50 vídeos: con más, salen en tramos.
 // Entran todos los vídeos de cada disco (los enlaces propios si los hay; si no, todos los
-// encontrados), sin repetir el mismo tema subido por varios canales dentro de un disco.
+// encontrados), sin repetir el mismo tema subido por varios canales dentro de un disco. Si
+// uno es un «full album/EP», el disco va solo con ese.
 // Cuando la playlist de verdad de esa fuente y tipo está completa en YouTube (la sube
 // scripts/charts_yt_playlists.py de tumtumpa y la anuncia /api/ytlists), el botón enlaza a
 // ella, siempre que el grid muestre la fuente entera, sin buscar ni filtrar.
@@ -27,15 +28,26 @@
     return t.replace(/[\[(][^\])]*\d[^\])]*[\])]/g, '').replace(/[^\p{L}\p{N}]+/gu, '');
   }
 
+  // «Full Album», «[FULL EP]», «full-album»…
+  function isFull(title) {
+    return /\bfull (?:album|ep)\b/.test(fold(title).replace(/[^\p{L}\p{N}]+/gu, ' '));
+  }
+
+  // Igual que disc_videos de discos_completos.py: los enlaces propios si los hay; si no, lo
+  // encontrado (y lo de la búsqueda completa), solo el «full album/EP» si hay uno y sin el
+  // mismo tema repetido
   function videoIds(a) {
-    const own = [...(a.custom || []), ...(a.custom && a.custom.length ? [] : [a.youtube])]
-      .map(u => u && typeof ytParse === 'function' ? ytParse(u) : null)
-      .filter(v => v && v.id).map(v => v.id);
-    if (own.length) return own;
+    const parse = u => { const v = u && typeof ytParse === 'function' ? ytParse(u) : null; return v && v.id ? v.id : null; };
+    const own = (a.custom || []).map(parse).filter(Boolean);
+    if (own.length) return [...new Set(own)];
+    const vids = [...(a.videos || []), ...(a.youtube ? [{id: parse(a.youtube), title: ''}] : []),
+                  ...(a.full_videos || [])].filter(v => v && v.id);
+    const full = vids.find(v => isFull(v.title));
+    if (full) return [full.id];
     const seen = new Set(), out = [];
-    for (const v of a.videos || []) {
+    for (const v of vids) {
       const k = v.title ? songKey(v.title, a.artist) : v.id;
-      if (!v.id || (k && seen.has(k))) continue;
+      if ((k && seen.has(k)) || out.includes(v.id)) continue;
       if (k) seen.add(k);
       out.push(v.id);
     }
