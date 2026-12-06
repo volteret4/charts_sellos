@@ -1114,6 +1114,13 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == '/api/playlists':
             return self._json(playlists_data())
+        if path == '/api/ytlists':
+            # Playlists de YouTube ya completas, que escribe scripts/charts_yt_playlists.py
+            try:
+                with open(os.path.join(DATA_DIR, 'yt_playlists.json'), encoding='utf-8') as f:
+                    return self._json(json.load(f))
+            except (OSError, ValueError):
+                return self._json({})
         if path == '/api/job':
             self._json(job_state())
             return

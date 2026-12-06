@@ -3,10 +3,16 @@
 // necesita cuenta ni API pero solo admite 50 vídeos: con más, salen en tramos.
 // Entran todos los vídeos de cada disco (los enlaces propios si los hay; si no, todos los
 // encontrados), sin repetir el mismo tema subido por varios canales dentro de un disco.
+// Cuando la playlist de verdad de esa fuente y tipo está completa en YouTube (la sube
+// scripts/charts_yt_playlists.py de tumtumpa y la anuncia /api/ytlists), el botón enlaza a
+// ella, siempre que el grid muestre la fuente entera, sin buscar ni filtrar.
 // Mismo fichero en charts_sellos, charts_creditos, charts_orpheus y charts_artistas.
 (function () {
   const TYPES = [['Album', 'Álbumes'], ['EP', 'EPs'], ['Single', 'Singles']];
   const MAX = 50;
+  let REAL = {}, last = null;
+  fetch('/api/ytlists').then(r => r.json())
+    .then(d => { REAL = d || {}; if (last) window.ytTempRender(last); }).catch(() => {});
 
   function fold(t) {
     return (t || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
@@ -50,9 +56,16 @@
     return a;
   }
 
-  function group(name, list) {
+  function group(name, list, real) {
     const span = document.createElement('span');
     span.className = 'yt-temp-group';
+    if (real) {
+      const a = link([], `▶ ${name} ${list.length}`, 'Playlist de YouTube con todos los vídeos de sus discos');
+      a.href = 'https://www.youtube.com/playlist?list=' + encodeURIComponent(real);
+      a.classList.add('yt-real');
+      span.appendChild(a);
+      return span;
+    }
     if (list.length <= MAX) {
       span.appendChild(link(list, `▶ ${name} ${list.length}`, `Playlist temporal de YouTube con ${list.length} vídeos`));
       return span;
@@ -68,13 +81,18 @@
   window.ytTempRender = function (data) {
     const el = document.getElementById('yt-temp');
     if (!el) return;
+    last = data;
     el.innerHTML = '';
     const typed = data.some(a => a.rtype);
     const groups = typed
-      ? TYPES.map(([t, name]) => [name, ids(data.filter(a => a.rtype === t))])
-      : [['Playlist', ids(data)]];
-    for (const [name, list] of groups)
-      if (list.length) el.appendChild(group(name, list));
+      ? TYPES.map(([t, name]) => [name, ids(data.filter(a => a.rtype === t)), t])
+      : [['Playlist', ids(data), 'Todo']];
+    // SRC y ALL son de app.js: la fuente abierta (clave, u objeto en orpheus) y todos sus discos
+    const key = typeof SRC === 'string' ? SRC : (SRC && SRC.key);
+    const whole = typeof ALL !== 'undefined' && data.length === ALL.length;
+    const real = (whole && key && REAL[key]) || {};
+    for (const [name, list, t] of groups)
+      if (list.length) el.appendChild(group(name, list, real[t]));
     el.hidden = !el.children.length;
   };
 })();
