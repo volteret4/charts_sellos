@@ -947,35 +947,57 @@ def album_detail(key, rtype='Album', refresh=False, label=''):
 _YT_ID = re.compile(r'(?:[?&]v=|youtu\.be/|/(?:embed|shorts|live|v)/)([\w-]{11})(?![\w-])')
 
 
-def _video_id(videos, custom):
-    """El vídeo con que entra un disco en las playlists: el primer enlace propio de
-    YouTube si lo hay; si no, el mejor que encontró yt-dlp."""
-    for u in json.loads(custom or '[]'):
-        m = _YT_ID.search(u or '')
-        if m:
-            return m.group(1)
-    best = (json.loads(videos or '[]') or [{}])[0]
-    return best.get('id')
+def _fold(t):
+    t = unicodedata.normalize('NFKD', t or '')
+    return ''.join(ch for ch in t if not unicodedata.combining(ch)).lower()
+
+
+def _song_key(title, artist):
+    """Título del tema sin artista, número de catálogo ni signos: «Alexander Kowalski -
+    Cycles The Opening (MordLP003)» y «Cycles (The Opening)» son el mismo."""
+    t, a = _fold(title), _fold(artist).strip()
+    if a and t.startswith(a):
+        t = t[len(a):]
+    t = re.sub(r'[\[(][^\])]*\d[^\])]*[\])]', '', t)
+    return re.sub(r'[\W_]+', '', t)
+
+
+def _disc_videos(videos, custom, artist):
+    """Los vídeos con que entra un disco en las playlists, el mejor primero: los enlaces
+    propios de YouTube si los hay; si no, todos los que encontró yt-dlp, sin el mismo
+    tema subido por varios canales. Igual que static/yt-temp.js."""
+    own = [m.group(1) for m in (_YT_ID.search(u or '') for u in json.loads(custom or '[]')) if m]
+    if own:
+        return list(dict.fromkeys(own))
+    seen, out = set(), []
+    for v in json.loads(videos or '[]'):
+        k = _song_key(v.get('title'), artist) if v.get('title') else v.get('id')
+        if not v.get('id') or (k and k in seen):
+            continue
+        if k:
+            seen.add(k)
+        out.append(v['id'])
+    return out
 
 
 def playlists_data():
     """Para el script nocturno de playlists de YouTube (scripts/charts_yt_playlists.py de
-    tumtumpa): por fuente, los vídeos de sus álbumes, EP y singles, del más antiguo al más
-    nuevo, uno por disco y sin repetir."""
+    tumtumpa): por fuente, los discos de sus álbumes, EP y singles, del más antiguo al más
+    nuevo, cada uno con sus vídeos (el mejor primero). Un vídeo solo sale una vez por lista."""
     with db() as con:
         sources = con.execute('SELECT slug, name FROM labels ORDER BY created').fetchall()
-        rows = con.execute("""SELECT r.label_slug AS slug, r.rtype, a.videos, a.custom
+        rows = con.execute("""SELECT r.label_slug AS slug, r.rtype, a.artist, a.videos, a.custom
                               FROM releases r JOIN albums a USING (album_key)
                               WHERE r.rtype IN ('Album', 'EP', 'Single')
                               ORDER BY COALESCE(r.date, CAST(r.year AS TEXT), '9999'), a.artist, a.album""").fetchall()
-    lists = {}
+    discs, seen = {}, {}
     for r in rows:
-        vid = _video_id(r['videos'], r['custom'])
-        if vid:
-            ids = lists.setdefault(r['slug'], {}).setdefault(r['rtype'], [])
-            if vid not in ids:
-                ids.append(vid)
-    return [{'key': s['slug'], 'name': s['name'], 'lists': lists[s['slug']]} for s in sources if s['slug'] in lists]
+        used = seen.setdefault((r['slug'], r['rtype']), set())
+        vids = [v for v in _disc_videos(r['videos'], r['custom'], r['artist']) if v not in used]
+        if vids:
+            used.update(vids)
+            discs.setdefault(r['slug'], {}).setdefault(r['rtype'], []).append(vids)
+    return [{'key': s['slug'], 'name': s['name'], 'discs': discs[s['slug']]} for s in sources if s['slug'] in discs]
 
 
 def load_groups():
