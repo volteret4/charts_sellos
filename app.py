@@ -912,7 +912,7 @@ def label_data(slug):
         if not label:
             return None
         rows = con.execute("""SELECT r.*, a.artist, a.album, a.listeners, a.playcount, a.tags, a.cover, a.videos,
-                                     a.custom, a.lastfm_at
+                                     a.custom, a.lastfm_at, a.full_videos
                               FROM releases r JOIN albums a USING (album_key) WHERE r.label_slug=?""",
                            (slug,)).fetchall()
     return {
