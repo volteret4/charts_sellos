@@ -20,6 +20,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 import requests
 
 import discos_completos
+MB_WS = os.environ.get("MB_BASE_URL", "http://127.0.0.1:8800/ws/2")  # mb_proxy (~/gits/pollo/mb_proxy)
 
 PORT = int(os.environ.get('PORT', 8792))
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -93,7 +94,7 @@ VARS_SPEC = [
 
 UA = 'charts_sellos/1.0 ( https://github.com/volteret4/tumtumpa )'
 LASTFM = os.environ.get("LASTFM_API_URL", "http://192.168.1.133:8770/2.0/")
-MB = 'https://musicbrainz.org/ws/2'
+MB = MB_WS
 DISCOGS = 'https://api.discogs.com'
 # Imagen que Last.fm devuelve cuando no tiene portada
 LASTFM_NO_COVER = '2a96cbd8b46e442fc41c2b86b821562f'
