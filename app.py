@@ -19,6 +19,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import requests
 
+import base_propia
 import discos_completos
 MB_WS = os.environ.get("MB_BASE_URL", "http://127.0.0.1:8800/ws/2")  # mb_proxy (~/gits/pollo/mb_proxy)
 
@@ -212,9 +213,25 @@ def _discogs_headers():
 
 
 # ── Búsqueda de sellos ────────────────────────────────────────────────────────
-def search_labels(q):
-    """Candidatos de ambas fuentes; marca por defecto la coincidencia exacta de cada una."""
+def _propios(q):
+    """{fuente: candidatos} de las bases propias; con homónimos no se elige: que decida el usuario entre todos."""
+    f = base_propia.sello(q)
+    out = {}
+    if f.get('mbid') and not f.get('ambiguo'):
+        out['MusicBrainz'] = [{'source': 'mb', 'id': f['mbid'], 'name': q, 'detail': 'de tus bases',
+                               'url': f"https://musicbrainz.org/label/{f['mbid']}"}]
+    ids = [m[1] for m in (re.search(r'/label/(\d+)', u) for u in base_propia.enlaces(f, 'discogs')) if m]
+    if ids and DISCOGS_TOKEN and not f.get('ambiguo'):
+        out['Discogs'] = [{'source': 'discogs', 'id': int(i), 'name': q, 'detail': 'de tus bases',
+                           'url': f'https://www.discogs.com/label/{i}'} for i in dict.fromkeys(ids)]
+    return out
+
+
+def search_labels(q, fuera=False):
+    """Candidatos de ambas fuentes; marca por defecto la coincidencia exacta de cada una.
+    La fuente que ya está en las bases propias no se consulta, salvo con fuera=True."""
     out, errors = [], []
+    propios = {} if fuera else _propios(q)
     target = norm(q)
 
     def mb():
@@ -238,7 +255,9 @@ def search_labels(q):
                  'url': f"https://www.discogs.com/label/{r['id']}"} for r in data.get('results', [])]
 
     with concurrent.futures.ThreadPoolExecutor(2) as ex:
-        for name, fut in (('MusicBrainz', ex.submit(mb)), ('Discogs', ex.submit(discogs))):
+        futs = [(n, ex.submit((lambda n=n: propios[n]) if n in propios else f))
+                for n, f in (('MusicBrainz', mb), ('Discogs', discogs))]
+        for name, fut in futs:
             try:
                 results = fut.result()
             except Exception as e:
@@ -249,7 +268,7 @@ def search_labels(q):
                 c['preselected'] = exact and not any(
                     x['preselected'] for x in results[:i])
             out += results
-    return {'candidates': out, 'errors': errors}
+    return {'candidates': out, 'errors': errors, 'propias': bool(propios)}
 
 
 # ── Catálogo ──────────────────────────────────────────────────────────────────
@@ -493,6 +512,10 @@ def fill_lastfm(key, artist, album, force=False):
     # «Various Artists — 2025» mezcla en Last.fm cualquier disco con ese título
     generic = is_various(artist) and len(norm(album).split()) < 2
     info = {} if generic else lastfm_album(artist, album)
+    if not generic and not (info.get('image') and info.get('tags')):   # lo que Last.fm no tiene, de las bases propias
+        propio = base_propia.disco(artist, album)
+        extra = {'image': base_propia.enlace(propio, 'portada'), 'tags': [g.lower() for g in propio.get('generos') or []]}
+        info.update({k: v for k, v in extra.items() if v and not info.get(k)})
     with db() as con:
         con.execute("""UPDATE albums SET lastfm=?, lastfm_at=?, listeners=?, playcount=?, tags=?, cover=?
                        WHERE album_key=?""",
@@ -610,6 +633,16 @@ def yt_search(artist, album, rtype, total_secs=0, label='', tracks=(), catno='')
     return rank_videos(json.loads(proc.stdout).get('entries') or [], artist, album, rtype, total_secs, label, tracks, catno)
 
 
+def own_videos(artist, album):
+    """Los vídeos que ya encontró cualquier otro proyecto propio para este disco."""
+    if is_various(artist) and len(norm(album).split()) < 2:
+        return []
+    propio = base_propia.disco(artist, album)
+    return (propio.get('enlaces') or {}).get('videos') or [
+        {'id': i, 'title': f'{artist} - {album}', 'channel': None, 'duration': None, 'views': None}
+        for i in base_propia.enlaces(propio, 'youtube')[:1]]
+
+
 def fill_videos(key, artist, album, rtype, force=False, label=''):
     with db() as con:
         row = con.execute('SELECT videos, videos_at, lastfm FROM albums WHERE album_key=?', (key,)).fetchone()
@@ -620,8 +653,9 @@ def fill_videos(key, artist, album, rtype, force=False, label=''):
     tracks = (json.loads(row['lastfm']) if row and row['lastfm'] else {}).get('tracks') or []
     with db() as con:
         rel = con.execute('SELECT catno FROM releases WHERE album_key=? AND catno IS NOT NULL', (key,)).fetchone()
-    videos = yt_search(artist, album, rtype, sum(t.get('duration') or 0 for t in tracks), label,
-                       [t.get('name') for t in tracks], rel['catno'] if rel else '')
+    videos = [] if force else own_videos(artist, album)
+    videos = videos or yt_search(artist, album, rtype, sum(t.get('duration') or 0 for t in tracks), label,
+                                 [t.get('name') for t in tracks], rel['catno'] if rel else '')
     with db() as con:
         con.execute('UPDATE albums SET videos=?, videos_at=? WHERE album_key=?',
                     (json.dumps(videos, ensure_ascii=False), time.time(), key))
@@ -1160,7 +1194,7 @@ class Handler(BaseHTTPRequestHandler):
             if not arg('q'):
                 self._json({'error': 'q requerido'}, 400)
                 return
-            self._json(search_labels(arg('q')))
+            self._json(search_labels(arg('q'), fuera=arg('fuera') == '1'))
             return
         if path == '/api/sources':
             self._json(list_labels())

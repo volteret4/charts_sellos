@@ -103,3 +103,9 @@ Si responde «Sign in to confirm you're not a bot», la cola de YouTube se pausa
 
 - `app.py`: servidor sin dependencias web, trabajos en segundo plano y SQLite (`data/charts_sellos.db`).
 - `static/app.js`: la web.
+
+## Bases propias primero
+
+`base_propia.py` pregunta a mb_proxy (`/local/...`, variable `MB_BASE_URL`) qué saben ya las bases de datos de los demás
+proyectos: fichas de sellos y artistas, portadas y vídeos. Solo se sale a Discogs, MusicBrainz, Cover Art Archive o YouTube
+por lo que falte.

@@ -652,14 +652,14 @@ document.getElementById('sec-edit').addEventListener('click', e => {
 const fetchBtn = document.getElementById('fetch-btn'), fetchInput = document.getElementById('fetch-id'), cands = document.getElementById('cands');
 const SOURCE_NAME = {mb: 'MusicBrainz', discogs: 'Discogs'};
 
-async function searchLabel() {
+async function searchLabel(fuera) {
   const q = fetchInput.value.trim();
   if (!q) { fetchInput.focus(); return; }
   fetchBtn.disabled = true;
   cands.hidden = false;
   cands.innerHTML = '<div class="c-msg">Buscando…</div>';
   let r;
-  try { r = await api('/api/search?' + new URLSearchParams({q})); }
+  try { r = await api('/api/search?' + new URLSearchParams(fuera === true ? {q, fuera: 1} : {q})); }
   catch (e) { r = {candidates: [], errors: ['Sin respuesta del servidor']}; }
   fetchBtn.disabled = false;
   renderCandidates(q, r);
@@ -682,8 +682,9 @@ function renderCandidates(q, r) {
   }).join('');
   cands.innerHTML = errs + `<div class="c-msg">Marca el sello en cada fuente; los homónimos son sellos distintos.</div>${bySource}`
     + `<div class="c-src">Secciones a añadir</div>${typePicker(lastTypes())}<div class="c-msg c-err" id="c-types-msg"></div>`
-    + `<div class="c-actions"><button class="q-btn" id="c-cancel">Cancelar</button><button id="c-add">Añadir</button></div>`;
+    + `<div class="c-actions"><button class="q-btn" id="c-cancel">Cancelar</button>${r.propias ? '<button class="q-btn" id="c-fuera" title="Esto sale de tus bases; buscar homónimos y otras fichas en MusicBrainz y Discogs">Buscar fuera</button>' : ''}<button id="c-add">Añadir</button></div>`;
   bindPicker(cands);
+  document.getElementById('c-fuera')?.addEventListener('click', () => searchLabel(true));
   document.getElementById('c-cancel').addEventListener('click', () => { cands.hidden = true; });
   document.getElementById('c-add').addEventListener('click', async () => {
     const chosen = [...cands.querySelectorAll('.c-item input:checked')].map(i => list[+i.dataset.i]);
