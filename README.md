@@ -2,6 +2,8 @@
 
 Escribes el nombre de un sello y muestra todo lo que ha publicado, con vídeos de YouTube y la información de Last.fm.
 
+**[Instalación](#instalación-individual)** · **[Uso](#uso)** · [Documentación](https://volteret4.github.io/docs/proyectos/charts_sellos/)
+
 ## Para qué sirve
 
 Para explorar el catálogo de un sello de un vistazo: un mosaico de portadas con vídeos de YouTube e información de Last.fm, guardado en tu servidor para no repetir consultas.
@@ -31,6 +33,10 @@ Se abre en <http://localhost:8792>.
 ## Instalación desde tumtumpa
 
 Este módulo forma parte de [tumtumpa](https://volteret4.github.io/tumtumpa-web/), que permite elegir qué módulos instalar: [ver la instalación](https://github.com/volteret4/tumtumpa-web#instalación). Allí se llama `charts_sellos`.
+
+## Uso
+
+Escribe el nombre de un sello, elige la coincidencia correcta y qué secciones traer. El catálogo se va completando en segundo plano. Pulsa un disco para ver sus vídeos y su información; **▶ Álbumes**, **▶ EPs** y **▶ Singles** abren una playlist de YouTube con lo que estás viendo.
 
 ## Versión pública
 
